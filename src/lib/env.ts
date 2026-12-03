@@ -4,47 +4,91 @@ import { z } from "zod";
  * Environment handling.
  *
  * Public values are read at build time by Next.js (NEXT_PUBLIC_*).
- * Everything else is read lazily on the server so a missing secret produces a
- * clear error at the call site instead of an undefined value deep in a request.
+ *
+ * Two rules learned the hard way:
+ *   1. Nothing here may throw during `next build`. A missing variable is a
+ *      runtime configuration problem, not a compile error — the build must
+ *      still produce a deployable artefact so /api/health can explain what is
+ *      wrong.
+ *   2. There is no localhost fallback in a production build. If the URL is not
+ *      configured we fall back to Vercel's own deployment hostname.
  */
 
-const publicSchema = z.object({
-  NEXT_PUBLIC_APP_URL: z.string().url(),
+const supabaseSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(20),
   NEXT_PUBLIC_DB_SCHEMA: z.string().default("webvault"),
 });
 
-const rawPublic = {
-  NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
-  NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-  NEXT_PUBLIC_DB_SCHEMA: process.env.NEXT_PUBLIC_DB_SCHEMA ?? "webvault",
-};
+/**
+ * Resolve the public origin, in priority order:
+ *   1. NEXT_PUBLIC_APP_URL (the intended production domain)
+ *   2. Vercel's production hostname, injected at build time
+ *   3. Vercel's per-deployment hostname (preview builds)
+ *   4. Empty string — only ever in a non-production build
+ */
+function resolveAppUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
 
-function parsePublic() {
-  const parsed = publicSchema.safeParse(rawPublic);
-  if (!parsed.success) {
-    const missing = parsed.error.issues.map((i) => i.path.join(".")).join(", ");
-    throw new Error(
-      `Missing or invalid public environment variables: ${missing}. See .env.example.`,
-    );
-  }
-  return parsed.data;
+  const vercelHost =
+    process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || process.env.VERCEL_URL?.trim();
+  if (vercelHost) return `https://${vercelHost.replace(/\/+$/, "")}`;
+
+  if (process.env.NODE_ENV !== "production") return "http://localhost:3000";
+
+  return "";
 }
 
-let cachedPublic: z.infer<typeof publicSchema> | null = null;
+let cachedAppUrl: string | null = null;
 
-export function publicEnv() {
-  if (!cachedPublic) cachedPublic = parsePublic();
-  return cachedPublic;
+/** The deployed origin, without a trailing slash. May be "" if unconfigured. */
+export function appBaseUrl(): string {
+  if (cachedAppUrl === null) {
+    cachedAppUrl = resolveAppUrl();
+    if (!cachedAppUrl && process.env.NODE_ENV === "production") {
+      console.warn(
+        "[env] NEXT_PUBLIC_APP_URL is not set and Vercel did not provide a hostname. " +
+          "Absolute links (email, redirects) will be relative until it is configured.",
+      );
+    }
+  }
+  return cachedAppUrl;
 }
 
 /** Absolute URL helper — every redirect and email link goes through here. */
 export function appUrl(path = ""): string {
-  const base = publicEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
-  if (!path) return base;
-  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+  const base = appBaseUrl();
+  const suffix = path ? (path.startsWith("/") ? path : `/${path}`) : "";
+  return `${base}${suffix}`;
+}
+
+export interface PublicEnv {
+  NEXT_PUBLIC_SUPABASE_URL: string;
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: string;
+  NEXT_PUBLIC_DB_SCHEMA: string;
+}
+
+/**
+ * Supabase connection settings. Throws only when actually used, so an
+ * unconfigured deployment still builds and can report its state via /api/health.
+ */
+export function publicEnv(): PublicEnv {
+  const parsed = supabaseSchema.safeParse({
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    NEXT_PUBLIC_DB_SCHEMA: process.env.NEXT_PUBLIC_DB_SCHEMA ?? "webvault",
+  });
+
+  if (!parsed.success) {
+    const missing = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");
+    throw new Error(
+      `Missing or invalid Supabase configuration: ${missing}. ` +
+        "Set them in Vercel → Project → Settings → Environment Variables, then redeploy.",
+    );
+  }
+
+  return parsed.data;
 }
 
 const serverSchema = z.object({
@@ -69,9 +113,10 @@ export function serverEnv(): ServerEnv {
     BREVO_REPLY_TO: process.env.BREVO_REPLY_TO || undefined,
   });
   if (!parsed.success) {
-    const missing = parsed.error.issues.map((i) => i.path.join(".")).join(", ");
+    const missing = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");
     throw new Error(
-      `Missing or invalid server environment variables: ${missing}. Set them in Vercel → Project → Settings → Environment Variables.`,
+      `Missing or invalid server environment variables: ${missing}. ` +
+        "Set them in Vercel → Project → Settings → Environment Variables.",
     );
   }
   cachedServer = parsed.data;

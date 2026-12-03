@@ -2,15 +2,19 @@ import type { Metadata, Viewport } from "next";
 
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
-import { appUrl } from "@/lib/env";
+import { appBaseUrl } from "@/lib/env";
 
 import "./globals.css";
 
 // Auth pages read search params and the vault must never be cached.
 export const dynamic = "force-dynamic";
 
+const base = appBaseUrl();
+
 export const metadata: Metadata = {
-  metadataBase: new URL(appUrl()),
+  // Only set when an origin is actually known, so an unconfigured deployment
+  // still builds instead of throwing during page-data collection.
+  ...(base ? { metadataBase: new URL(base) } : {}),
   title: {
     default: "Aegis Vault — zero-knowledge password manager",
     template: "%s · Aegis Vault",
