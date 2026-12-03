@@ -105,12 +105,23 @@ let cachedServer: ServerEnv | null = null;
 
 export function serverEnv(): ServerEnv {
   if (cachedServer) return cachedServer;
+  // BREVO_REPLY_TO is optional: an invalid value must not disable every other
+  // email setting, so it is validated on its own and dropped if unusable.
+  const rawReplyTo = process.env.BREVO_REPLY_TO?.trim();
+  const replyTo = z.string().email().safeParse(rawReplyTo);
+  if (rawReplyTo && !replyTo.success) {
+    console.warn(
+      `[env] BREVO_REPLY_TO is not a valid email address ("${rawReplyTo}"); ignoring it. ` +
+        "Replies will go to the sender address instead.",
+    );
+  }
+
   const parsed = serverSchema.safeParse({
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     BREVO_API_KEY: process.env.BREVO_API_KEY,
     BREVO_SENDER_EMAIL: process.env.BREVO_SENDER_EMAIL,
     BREVO_SENDER_NAME: process.env.BREVO_SENDER_NAME,
-    BREVO_REPLY_TO: process.env.BREVO_REPLY_TO || undefined,
+    BREVO_REPLY_TO: replyTo.success ? replyTo.data : undefined,
   });
   if (!parsed.success) {
     const missing = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");
