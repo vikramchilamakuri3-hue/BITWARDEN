@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg2://aegis:aegis@localhost:5432/aegis_vault"
     database_echo: bool = False
     auto_create_tables: bool = False  # migrations are the source of truth in production
+    # Postgres schema that holds this app's tables. Empty = the connection's
+    # default (usually public). Set it to run alongside other apps in the same
+    # database — e.g. DATABASE_SCHEMA=aegis on a shared Supabase project.
+    database_schema: str = ""
     # "default" pools connections; "null" opens one per request (serverless).
     # Auto-switches to "null" when running on Vercel.
     database_pool_mode: str = "default"

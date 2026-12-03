@@ -23,7 +23,9 @@ services:
       - key: ENVIRONMENT
         value: production
       - key: DATABASE_URL
-        sync: false # postgresql+psycopg2://postgres.<ref>:<pw>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+        sync: false # postgresql+psycopg2://aegis_app.<ref>:<pw>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+      - key: DATABASE_SCHEMA
+        value: aegis
       - key: DATABASE_POOL_MODE
         value: default
       - key: AUTO_CREATE_TABLES

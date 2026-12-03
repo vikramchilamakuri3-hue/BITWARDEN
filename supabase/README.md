@@ -1,66 +1,110 @@
 # Supabase setup
 
-The API talks to Supabase as a plain PostgreSQL database — no Supabase Auth, no PostgREST, no
-anon key. That keeps the zero-knowledge model intact: the database only ever holds ciphertext.
+Status for this repository's project (`bitwarden__db`, ref `nrkyjvbfempijfcsvvtm`, region
+`ap-northeast-2`): **already applied**. This file documents what was done and how to reproduce it
+on another project.
 
-## 1. Create the project
+The API talks to Supabase as a plain PostgreSQL database — no Supabase Auth, no PostgREST, no anon
+key. The database only ever holds ciphertext.
 
-1. <https://supabase.com/dashboard> → **New project**
-2. Pick a region close to your users (e.g. `ap-south-1` / Mumbai for India).
-3. Save the database password somewhere safe — it is shown once.
+## Why a separate `aegis` schema
 
-## 2. Create the schema
+That project already hosted another application: `public.users`, `public.vault_items`,
+`public.folders`, `public.organizations`, `public.organization_members`, `public.login_history`,
+`public.sends`, with real rows in them. Those tables use integer keys and different column names,
+so they cannot hold this app's data.
 
-Open **SQL Editor → New query**, paste the whole of
-[`migrations/0001_init.sql`](./migrations/0001_init.sql) and press **Run**.
+Everything for Aegis therefore lives in its **own `aegis` schema**. Nothing in `public` is read,
+altered or dropped.
 
-You should see `Success. No rows returned`. Confirm RLS is on:
+## 1. Create the schema
+
+Run [`migrations/0001_init.sql`](./migrations/0001_init.sql) once — SQL Editor, or:
+
+```bash
+psql "$SUPABASE_DB_URL" -f supabase/migrations/0001_init.sql
+```
+
+It creates the `aegis` schema, seven tables, indexes, `updated_at` triggers, row level security on
+the three tenant tables, and revokes every privilege on `aegis` from Supabase's `anon` and
+`authenticated` roles.
+
+## 2. Create the application role (do this — see the warning below)
 
 ```sql
-select tablename, rowsecurity from pg_tables where schemaname = 'public' order by 1;
+alter role aegis_app with login password '<choose-a-strong-password>';
 ```
 
-`vault_items`, `folders` and `deleted_items` must show `rowsecurity = true`.
+The role already exists with `NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT`, plus
+`CONNECT` on the database and `USAGE` on the schema, `SELECT/INSERT/UPDATE/DELETE` on every table
+and `EXECUTE` on its functions. All you are adding is a password.
 
-## 3. Copy the connection string
+### The warning that matters
 
-**Project Settings → Database → Connection string → URI**. Use the **Session mode** pooler
-(port `5432`), not the transaction pooler on `6543`:
+Supabase's default `postgres` role has **`rolbypassrls = true`**. Row level security is silently
+inert for it — verified on this project: with `postgres`, a vault item belonging to one user was
+visible under a different user's `app.current_user_id`. Under `aegis_app` the same query returned
+zero rows.
+
+So:
+
+| Connecting role | RLS enforced? | Protection |
+| --- | --- | --- |
+| `aegis_app` (recommended) | **Yes** | Every query is scoped by `user_id` *and* filtered by the policy |
+| `postgres` | No | Only the `user_id` filter in the application code stands between tenants |
+
+Use `aegis_app`. The `postgres` connection works, but it throws away the second layer.
+
+## 3. Connection string
+
+**Project Settings → Database → Connection string → URI**, then:
+
+* use **Session mode** (port `5432`), not the `6543` transaction pooler — the API publishes the
+  caller's identity with a transaction-scoped `set_config`, which the transaction pooler discards;
+* change the user to `aegis_app.<project-ref>`;
+* add the SQLAlchemy dialect `+psycopg2`.
 
 ```
-postgresql+psycopg2://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+postgresql+psycopg2://aegis_app.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
 ```
-
-Two notes:
-
-* Add the `+psycopg2` dialect to the scheme — SQLAlchemy needs it.
-* Session mode matters. The API publishes the caller's identity with a transaction-scoped
-  `set_config`, which the transaction pooler discards between statements on the same connection.
 
 ## 4. Environment variables
 
 ```
-DATABASE_URL=postgresql+psycopg2://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+DATABASE_URL=postgresql+psycopg2://aegis_app.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+DATABASE_SCHEMA=aegis
 DATABASE_POOL_MODE=null          # serverless; auto-enabled on Vercel
-AUTO_CREATE_TABLES=false         # the migration owns the schema
+AUTO_CREATE_TABLES=false
 ```
 
-## 5. Check it worked
+`DATABASE_SCHEMA` makes SQLAlchemy qualify every table (`aegis.vault_items`) and every foreign key.
 
-Sign up in the deployed app, add one item, then:
+## 5. Verify
+
+```sql
+-- 7 tables, rowsecurity true for vault_items / folders / deleted_items
+select tablename, rowsecurity from pg_tables where schemaname = 'aegis' order by 1;
+
+-- 3 policies
+select tablename, policyname from pg_policies where schemaname = 'aegis';
+
+-- the app role cannot bypass RLS
+select rolname, rolcanlogin, rolbypassrls from pg_roles where rolname = 'aegis_app';
+```
+
+After the first signup in the deployed app:
 
 ```sql
 select item_type, favorite, left(encrypted_data, 24) as ciphertext_prefix, created_at
-from vault_items;
+from aegis.vault_items;
 ```
 
-You should see base64 ciphertext and nothing readable. If you can read an item name, something
-is wrong — stop and rotate the database password.
+Base64 ciphertext, never a readable item name. If you can read one, stop and rotate the database
+password.
 
 ## Security notes
 
-* The migration revokes every privilege from Supabase's `anon` and `authenticated` roles, so a
-  leaked anon key cannot read these tables. Keep the service-role key out of the browser.
-* Keep **Row Level Security** enabled in the dashboard for all tables (default).
-* Point-in-time recovery is a paid add-on; for the free plan take scheduled `pg_dump` backups:
-  `pg_dump "$SUPABASE_DB_URL" -Fc -f aegis-$(date +%F).dump`
+* `anon` and `authenticated` have no privileges on `aegis`, so a leaked anon key cannot reach this
+  data. Keep the service-role key out of the browser regardless.
+* Never point the frontend at the database. Only the API holds `DATABASE_URL`.
+* Free-plan backups: `pg_dump "$SUPABASE_DB_URL" -Fc -f aegis-$(date +%F).dump`

@@ -164,16 +164,20 @@ Three pieces: **Supabase** for PostgreSQL, an **API host**, **Vercel** for the f
 
 1. <https://supabase.com/dashboard> → **New project** (Mumbai / `ap-south-1` is closest for India).
 2. **SQL Editor → New query** → paste all of
-   [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) → **Run**.
-3. Confirm row level security:
+   [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) → **Run**. It creates
+   everything inside a dedicated `aegis` schema, so it is safe on a database that already hosts
+   another application.
+3. Give the application role a password:
    ```sql
-   select tablename, rowsecurity from pg_tables where schemaname = 'public' order by 1;
+   alter role aegis_app with login password '<choose-a-strong-password>';
    ```
-   `vault_items`, `folders`, `deleted_items` must read `rowsecurity = true`.
-4. **Project Settings → Database → Connection string → URI**, and use **Session mode** (port
-   `5432`, not the `6543` transaction pooler):
+   Use `aegis_app`, **not** `postgres`: the default `postgres` role has `BYPASSRLS`, which silently
+   switches row level security off.
+4. **Project Settings → Database → Connection string → URI**, then use **Session mode** (port
+   `5432`, not the `6543` transaction pooler), switch the user to `aegis_app.<ref>` and add the
+   SQLAlchemy dialect:
    ```
-   postgresql+psycopg2://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+   postgresql+psycopg2://aegis_app.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
    ```
 
 Full walkthrough with verification queries: [`supabase/README.md`](supabase/README.md).
@@ -224,7 +228,8 @@ standard static deploy — if the build does not pick it up, use 4.3.
 
 | Variable | Where | Value |
 | --- | --- | --- |
-| `DATABASE_URL` | API | Supabase session-mode URI, `+psycopg2`, `?sslmode=require` |
+| `DATABASE_URL` | API | Supabase session-mode URI, user `aegis_app.<ref>`, `+psycopg2`, `?sslmode=require` |
+| `DATABASE_SCHEMA` | API | `aegis` (keeps this app out of `public`) |
 | `DATABASE_POOL_MODE` | API | `null` on serverless, `default` on Render |
 | `JWT_SECRET` | API | 48+ random chars |
 | `COOKIE_SECURE` | API | `true` (HTTPS) |

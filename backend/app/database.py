@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Generator
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import MetaData, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
@@ -37,7 +37,14 @@ SessionLocal = sessionmaker(
 
 
 class Base(DeclarativeBase):
-    """Declarative base for all ORM models."""
+    """Declarative base for all ORM models.
+
+    When ``DATABASE_SCHEMA`` is set, every table is created in and queried from
+    that schema, so the app can share a database with other applications
+    without touching their objects.
+    """
+
+    metadata = MetaData(schema=settings.database_schema or None)
 
 
 def get_db() -> Generator[Session, None, None]:
