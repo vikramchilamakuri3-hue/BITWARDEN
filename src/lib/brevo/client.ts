@@ -102,8 +102,32 @@ export async function sendTransactionalEmail(input: SendEmailInput): Promise<{ m
 
       const retryable = response.status === 429 || response.status >= 500;
       const detail = await response.text().catch(() => "");
+
+      // Surface Brevo's own reason in the server log: "sender not valid" and
+      // "key not found" need different fixes, and the user-facing message is
+      // deliberately generic.
+      let providerMessage = detail.slice(0, 300);
+      try {
+        const parsed = JSON.parse(detail) as { message?: string; code?: string };
+        providerMessage = parsed.message ?? parsed.code ?? providerMessage;
+      } catch {
+        // Not JSON — keep the raw text.
+      }
+
+      console.error(
+        JSON.stringify({
+          level: "error",
+          scope: "brevo",
+          event: "rejected",
+          status: response.status,
+          providerMessage,
+          sender: env.BREVO_SENDER_EMAIL,
+          retryable,
+        }),
+      );
+
       lastError = new EmailDeliveryError(
-        `Brevo responded ${response.status}`,
+        `Brevo responded ${response.status}: ${providerMessage}`,
         response.status,
         detail.slice(0, 300),
       );
