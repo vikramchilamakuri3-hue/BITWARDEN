@@ -1,0 +1,60 @@
+# Aegis Vault — Docker Compose
+#
+#   cp .env.example .env && docker compose up --build
+#
+# Web app  -> http://localhost:5173
+# API docs -> http://localhost:8000/api/docs
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: aegis-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aegis_vault
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aegis_local_password}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      # Runs once, on an empty data directory: schema + indexes + RLS + app role.
+      - ./backend/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis -d aegis_vault"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: ./backend
+    container_name: aegis-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql+psycopg2://aegis_app:${APP_DB_PASSWORD:-change-this-password}@db:5432/aegis_vault
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me}
+      ACCESS_TOKEN_MINUTES: 15
+      REFRESH_TOKEN_DAYS: 7
+      COOKIE_SECURE: "false"        # local http; set true behind HTTPS
+      COOKIE_SAMESITE: strict
+      DEV_MODE: "true"              # tokens returned by the API instead of emailed
+      AUTO_CREATE_TABLES: "false"   # migrations own the schema
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+    ports:
+      - "8000:8000"
+
+  web:
+    build:
+      context: ./frontend
+    container_name: aegis-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "5173:80"
+
+volumes:
+  db_data:

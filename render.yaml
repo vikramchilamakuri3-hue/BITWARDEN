@@ -1,0 +1,40 @@
+# Render blueprint for the API.
+#
+# 1. Push this repo to GitHub.
+# 2. Render dashboard -> New -> Blueprint -> pick the repo.
+# 3. Fill in DATABASE_URL, JWT_SECRET and CORS_ORIGINS when prompted.
+#
+# The free plan sleeps after 15 minutes of inactivity; the first request then
+# takes ~40s. Use the Starter plan for anything real.
+
+services:
+  - type: web
+    name: aegis-vault-api
+    runtime: python
+    plan: starter
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips '*'
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        sync: false # postgresql+psycopg2://postgres.<ref>:<pw>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+      - key: DATABASE_POOL_MODE
+        value: default
+      - key: AUTO_CREATE_TABLES
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: strict
+      - key: DEV_MODE
+        value: "false"
+      - key: CORS_ORIGINS
+        sync: false # https://your-app.vercel.app
