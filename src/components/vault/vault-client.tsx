@@ -6,6 +6,7 @@ import { Loader2, Lock, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import { Brand } from "@/components/brand";
+import { BuildStamp } from "@/components/build-stamp";
 import { PasswordInput } from "@/components/auth/password-input";
 import { StrengthMeter } from "@/components/auth/strength-meter";
 import { FormAlert } from "@/components/auth/auth-shell";
@@ -27,10 +28,21 @@ function VaultGate() {
   const [confirm, setConfirm] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [wasmBlocked, setWasmBlocked] = React.useState(false);
 
   React.useEffect(() => {
     setMode(status === "needs-setup" ? "setup" : "unlock");
   }, [status]);
+
+  // Argon2id is WebAssembly. Compiling the smallest possible module proves the
+  // browser will allow it, long before the user types a master password.
+  React.useEffect(() => {
+    try {
+      new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+    } catch {
+      setWasmBlocked(true);
+    }
+  }, []);
 
   if (status === "loading") {
     return (
@@ -65,13 +77,13 @@ function VaultGate() {
       setConfirm("");
       router.refresh();
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : isSetup
-            ? "Could not create your vault"
-            : "Could not unlock your vault",
-      );
+      const message = caught instanceof Error ? caught.message : "";
+      if (/webassembly|content.security/i.test(message)) {
+        setWasmBlocked(true);
+        setError("This browser blocked WebAssembly, which Argon2id needs to derive your key.");
+      } else {
+        setError(message || (isSetup ? "Could not create your vault" : "Could not unlock your vault"));
+      }
       setPassword("");
     } finally {
       setBusy(false);
@@ -98,6 +110,22 @@ function VaultGate() {
               ? "This password encrypts everything in your vault. It never leaves this browser and we cannot reset it — store it somewhere safe."
               : `Signed in as ${user?.email ?? "your account"}. Enter your master password to decrypt your vault.`}
           </p>
+
+          {wasmBlocked ? (
+            <div
+              role="alert"
+              className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs leading-relaxed text-destructive"
+            >
+              <p className="font-semibold">WebAssembly is blocked in this browser</p>
+              <p className="mt-1">
+                Argon2id — the key derivation this vault depends on — runs as a WebAssembly
+                module. Either the browser is too old (Safari before 16.4 does not support the
+                <code className="mx-1 rounded bg-destructive/10 px-1">wasm-unsafe-eval</code>
+                policy directive) or an extension is rewriting the security policy. Try a current
+                Chrome, Edge, Firefox or Safari, or a private window with extensions disabled.
+              </p>
+            </div>
+          ) : null}
 
           <form onSubmit={onSubmit} className="mt-5 space-y-4" noValidate>
             <div>
@@ -169,6 +197,8 @@ function VaultGate() {
             )}
           </form>
         </div>
+
+        <BuildStamp className="mt-3" />
 
         <p className="mt-4 text-center text-xs text-muted-foreground">
           Wrong account?{" "}

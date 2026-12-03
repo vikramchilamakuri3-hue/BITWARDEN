@@ -1,6 +1,12 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Baked into the client bundle so any page can show which build it is.
+  // This is how a stale deployment becomes obvious without opening DevTools.
+  env: {
+    NEXT_PUBLIC_BUILD_COMMIT: (process.env.VERCEL_GIT_COMMIT_SHA ?? "local").slice(0, 7),
+    NEXT_PUBLIC_BUILD_BRANCH: process.env.VERCEL_GIT_COMMIT_REF ?? "local",
+  },
   poweredByHeader: false,
   eslint: { ignoreDuringBuilds: true },
   async headers() {

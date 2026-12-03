@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Lock } from "lucide-react";
 
 import { Brand } from "@/components/brand";
+import { BuildStamp } from "@/components/build-stamp";
 
 const HIGHLIGHTS = [
   "Master password never leaves your browser",
@@ -76,6 +77,8 @@ export function AuthShell({
           <div className="mt-7">{children}</div>
 
           {footer ? <div className="mt-6 text-sm text-muted-foreground">{footer}</div> : null}
+
+          <BuildStamp className="mt-8" />
         </div>
       </main>
     </div>
