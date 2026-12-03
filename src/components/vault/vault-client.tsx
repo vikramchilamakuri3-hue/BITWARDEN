@@ -106,7 +106,10 @@ function VaultGate() {
                 <PasswordInput
                   id="master-password"
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    if (error) setError(null);
+                  }}
                   autoComplete={isSetup ? "new-password" : "current-password"}
                   autoFocus
                   placeholder={isSetup ? "At least 12 characters" : "Your master password"}
@@ -126,7 +129,10 @@ function VaultGate() {
                   <PasswordInput
                     id="confirm-master"
                     value={confirm}
-                    onChange={(event) => setConfirm(event.target.value)}
+                    onChange={(event) => {
+                      setConfirm(event.target.value);
+                      if (error) setError(null);
+                    }}
                     autoComplete="new-password"
                   />
                 </div>
