@@ -7,6 +7,8 @@ export class ApiRequestError extends Error {
     message: string,
     readonly status: number,
     readonly code?: string,
+    /** Operator detail, only present when the server runs with EMAIL_DEBUG=1. */
+    readonly debug?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiRequestError";
@@ -39,11 +41,16 @@ export async function postJson<T>(
   }
 
   if (!response.ok) {
-    const record = (payload ?? {}) as { error?: string; code?: string };
+    const record = (payload ?? {}) as {
+      error?: string;
+      code?: string;
+      debug?: Record<string, unknown>;
+    };
     throw new ApiRequestError(
       record.error ?? "Something went wrong. Please try again.",
       response.status,
       record.code,
+      record.debug,
     );
   }
 

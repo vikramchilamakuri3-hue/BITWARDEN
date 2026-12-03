@@ -1,8 +1,4 @@
-import "server-only";
-
-import { NextResponse } from "next/server";
-
-import { sendTransactionalEmail } from "@/lib/brevo/client";
+import { EmailDeliveryError, sendTransactionalEmail } from "@/lib/brevo/client";
 import { securityAlertEmail, verificationCodeEmail } from "@/lib/brevo/templates";
 import { appUrl } from "@/lib/env";
 import { clientIp, describeDevice, rateLimit } from "@/lib/rate-limit";
@@ -93,19 +89,43 @@ export const POST = route(async (request: Request) => {
   try {
     const rendered = verificationCodeEmail({ code, expiresInMinutes: OTP_TTL_SECONDS / 60 });
     await sendTransactionalEmail({ to: email, ...rendered, tags: ["signup-otp"] });
-  } catch {
+  } catch (error) {
     // The code was never delivered — remove it so the user is not blocked by
     // a challenge they cannot read, and tell them plainly.
     await admin.from("email_verification_challenges").delete().eq("id", challengeId);
+
+    // Classify for the operator: a rejected send and a broken configuration
+    // need completely different fixes, and both land in this catch.
+    const isDeliveryFailure = error instanceof EmailDeliveryError;
+    const detail = error instanceof Error ? error.message : String(error);
+
+    console.error(
+      JSON.stringify({
+        level: "error",
+        scope: "send-otp",
+        event: "email_failed",
+        kind: isDeliveryFailure ? "brevo_rejected" : "config_error",
+        detail,
+      }),
+    );
+
     throw new HttpError(
       502,
       "We could not deliver the verification email. Check the address and try again.",
       "email_failed",
+      {
+        kind: isDeliveryFailure ? "brevo_rejected" : "config_error",
+        message: detail,
+        hint: isDeliveryFailure
+          ? "Brevo refused the message. Check BREVO_SENDER_EMAIL is a verified sender and the API key is valid — or open /api/health?deep=1."
+          : "A Brevo environment variable is missing or malformed in Vercel. Open /api/health to see which one.",
+        appUrl: appUrl(),
+      },
     );
   }
 
   console.info(
-    JSON.stringify({ level: "info", scope: "send-otp", event: "issued", ip, device: describeDevice(userAgent ?? null), app: appUrl() }),
+    JSON.stringify({ level: "info", scope: "send-otp", event: "issued", ip, device: describeDevice(userAgent ?? null) }),
   );
 
   return jsonOk({
@@ -114,5 +134,3 @@ export const POST = route(async (request: Request) => {
     alreadyRegistered: false,
   });
 });
-
-export const GET = route(async () => NextResponse.json({ error: "Method not allowed" }, { status: 405 }));

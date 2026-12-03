@@ -9,10 +9,20 @@ export class HttpError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    /**
+     * Operator-only detail (provider status, config problems). Never included in
+     * the response unless EMAIL_DEBUG=1 — see jsonError.
+     */
+    readonly debug?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "HttpError";
   }
+}
+
+/** Debug payloads are opt-in: an operator sets EMAIL_DEBUG=1 while wiring email. */
+function debugEnabled(): boolean {
+  return process.env.EMAIL_DEBUG === "1";
 }
 
 export function jsonOk<T>(data: T, status = 200) {
@@ -22,9 +32,18 @@ export function jsonOk<T>(data: T, status = 200) {
   });
 }
 
-export function jsonError(status: number, message: string, code?: string) {
+export function jsonError(
+  status: number,
+  message: string,
+  code?: string,
+  debug?: Record<string, unknown>,
+) {
   return NextResponse.json(
-    { error: message, ...(code ? { code } : {}) },
+    {
+      error: message,
+      ...(code ? { code } : {}),
+      ...(debug && debugEnabled() ? { debug } : {}),
+    },
     { status, headers: { "cache-control": "no-store" } },
   );
 }
@@ -61,7 +80,7 @@ export function route<Args extends unknown[]>(
       return await handler(...args);
     } catch (error) {
       if (error instanceof HttpError) {
-        return jsonError(error.status, error.message, error.code);
+        return jsonError(error.status, error.message, error.code, error.debug);
       }
       console.error(
         JSON.stringify({
@@ -71,7 +90,10 @@ export function route<Args extends unknown[]>(
           message: error instanceof Error ? error.message : String(error),
         }),
       );
-      return jsonError(500, "Something went wrong on our side. Please try again.", "internal");
+      return jsonError(500, "Something went wrong on our side. Please try again.", "internal", {
+        kind: "unhandled",
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
   };
 }

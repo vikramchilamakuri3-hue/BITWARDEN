@@ -13,7 +13,7 @@ import { AuthShell, FormAlert } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { postJson, friendlyAuthError } from "@/lib/client/api";
+import { ApiRequestError, postJson, friendlyAuthError } from "@/lib/client/api";
 import { writeSignupSession } from "@/lib/client/signup-session";
 import { signupSchema } from "@/lib/validation/schemas";
 
@@ -22,6 +22,7 @@ type FormValues = z.infer<typeof signupSchema>;
 export default function SignupPage() {
   const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [debug, setDebug] = useState<Record<string, unknown> | null>(null);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(signupSchema),
@@ -31,6 +32,7 @@ export default function SignupPage() {
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
+    setDebug(null);
     try {
       const result = await postJson<{ message: string; expiresInSeconds: number }>(
         "/api/auth/send-otp",
@@ -48,6 +50,7 @@ export default function SignupPage() {
       const message =
         error instanceof Error ? friendlyAuthError(error.message) : "Could not send the code";
       setServerError(message);
+      if (error instanceof ApiRequestError && error.debug) setDebug(error.debug);
     }
   };
 
@@ -89,6 +92,19 @@ export default function SignupPage() {
         </div>
 
         {serverError ? <FormAlert>{serverError}</FormAlert> : null}
+
+        {debug ? (
+          <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed text-warning">
+            <p className="font-semibold">Email debug (visible because EMAIL_DEBUG=1)</p>
+            <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px]">
+{JSON.stringify(debug, null, 2)}
+            </pre>
+            <p className="mt-1.5">
+              Remove EMAIL_DEBUG once email works — it exposes provider details to anyone
+              using this form.
+            </p>
+          </div>
+        ) : null}
 
         <Button type="submit" className="w-full" size="lg" disabled={form.formState.isSubmitting}>
           {form.formState.isSubmitting ? (
