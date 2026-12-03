@@ -1,0 +1,29 @@
+import { jsonOk } from "@/lib/server/http";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * Liveness probe. Reports whether the deployment has the configuration it
+ * needs, without ever echoing a secret.
+ */
+export function GET() {
+  const configured = {
+    appUrl: Boolean(process.env.NEXT_PUBLIC_APP_URL),
+    supabaseUrl: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
+    supabaseAnonKey: Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+    serviceRoleKey: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+    brevoApiKey: Boolean(process.env.BREVO_API_KEY),
+    brevoSender: Boolean(process.env.BREVO_SENDER_EMAIL),
+  };
+
+  const ready = Object.values(configured).every(Boolean);
+
+  return jsonOk({
+    ok: ready,
+    service: "aegis-vault",
+    version: "1.0.0",
+    configured,
+    time: new Date().toISOString(),
+  });
+}
