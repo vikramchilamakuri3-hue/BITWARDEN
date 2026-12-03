@@ -24,8 +24,12 @@ const nextConfig = {
             key: "Content-Security-Policy",
             value: [
               "default-src 'self'",
-              // Next.js injects inline bootstrap scripts; 'unsafe-eval' is not needed in prod.
-              "script-src 'self' 'unsafe-inline'",
+              // Next.js injects inline bootstrap scripts.
+              // 'wasm-unsafe-eval' is required for Argon2id: hash-wasm compiles a
+              // WebAssembly module in the browser to derive the vault key. It
+              // permits WebAssembly compilation only — not eval() — so it keeps
+              // most of CSP's XSS protection that 'unsafe-eval' would give up.
+              "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob: https:",
               "font-src 'self' data:",
