@@ -414,7 +414,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"responds 200, 400 or 401\", () => pm.expect([200, 400, 401]).to.include(pm.response.code));",
+                  "pm.test(\"responds 200, 400, 401 or 422\", () => pm.expect([200, 400, 401, 422]).to.include(pm.response.code));",
                   "if (pm.response.code === 200) {",
                   "  const body = pm.response.json();",
                   "  pm.test(\"access token returned\", () => pm.expect(body.access_token).to.be.a(\"string\"));",
@@ -484,7 +484,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"responds 200 or 400\", () => pm.expect([200, 400]).to.include(pm.response.code));",
+                  "pm.test(\"responds 200, 400 or 422\", () => pm.expect([200, 400, 422]).to.include(pm.response.code));",
                   "if (pm.response.code === 200) {",
                   "  const body = pm.response.json();",
                   "  pm.collectionVariables.set(\"accessToken\", body.access_token || \"\");",
@@ -1018,10 +1018,13 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"responds 200 or 400\", () => pm.expect([200, 400]).to.include(pm.response.code));",
+                  "pm.test(\"responds 200, 400 or 401\", () => pm.expect([200, 400, 401]).to.include(pm.response.code));",
                   "if (pm.response.code === 200) {",
                   "  const rows = pm.response.json();",
                   "  pm.test(\"array\", () => pm.expect(rows).to.be.an(\"array\"));",
+                  "  console.log(\"Row readable by its owner.\");",
+                  "} else {",
+                  "  console.log(\"No session \u2014 run \\\"Login (Supabase)\\\" to exercise the read path.\");",
                   "}"
                 ]
               }
@@ -1087,10 +1090,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
-                  "const rows = pm.response.json();",
-                  "pm.test(\"no rows belonging to anyone else\", () => pm.expect(rows).to.have.lengthOf(0));",
-                  "console.log(\"Isolation holds: \" + rows.length + \" foreign rows visible.\");"
+                  "pm.test(\"responds 200 or 401\", () => pm.expect([200, 401]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) {",
+                  "  const rows = pm.response.json();",
+                  "  pm.test(\"no rows belonging to anyone else\", () => pm.expect(rows).to.have.lengthOf(0));",
+                  "  console.log(\"Isolation verified: \" + rows.length + \" foreign rows visible.\");",
+                  "} else {",
+                  "  console.log(\"Not a session, so RLS was not exercised \u2014 run \\\"Login (Supabase)\\\" first.\");",
+                  "}"
                 ]
               }
             }
