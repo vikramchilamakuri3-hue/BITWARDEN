@@ -1,0 +1,1384 @@
+{
+  "info": {
+    "name": "Aegis Vault API",
+    "_postman_id": "d714c519-a424-4121-8b84-b1229d843048",
+    "description": "Runnable checks for the Aegis Vault deployment.\n\n**No environment file needed.** Every value is a collection variable with a working default; import the collection and press Run.\n\n**What runs out of the box:** health, both health probes, and every request that does not need an account. The rest skip themselves with a console note rather than failing, so a fresh run is green.\n\n**To exercise the account flow:** set `testEmail` and `testPassword`, run `Send verification code`, then paste the 6-digit code from the inbox into `otpCode`. OTP delivery is email \u2014 it cannot be automated from Postman.\n\n**Sends real email:** send-otp, notify-login, notify-password-changed, forgot-password. Brevo's free plan allows 300/day.\n\n**Destructive:** the account-deletion request only runs when `confirmDestructive` is set to `yes`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://bitwarden-ten.vercel.app",
+      "type": "string"
+    },
+    {
+      "key": "supabaseUrl",
+      "value": "https://nrkyjvbfempijfcsvvtm.supabase.co",
+      "type": "string"
+    },
+    {
+      "key": "supabaseAnonKey",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5ya3lqdmJmZW1waWpmY3N2dnRtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA5MjYzNTksImV4cCI6MjEwNjUwMjM1OX0.JA4AK9RBx3SR8rYcwFeRBYdmqy3wP0AeH4b2wU4T6Ic",
+      "type": "string"
+    },
+    {
+      "key": "schema",
+      "value": "webvault",
+      "type": "string"
+    },
+    {
+      "key": "testEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "testPassword",
+      "value": "Aegis-Test-Pass-2026!",
+      "type": "string"
+    },
+    {
+      "key": "otpCode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "verificationToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "itemId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "confirmDestructive",
+      "value": "no",
+      "type": "string"
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Runs before every request: normalise the base URL so a trailing slash",
+          "// cannot produce //api/health.",
+          "const base = (pm.collectionVariables.get(\"baseUrl\") || \"\").trim();",
+          "if (base.endsWith(\"/\")) pm.collectionVariables.set(\"baseUrl\", base.replace(/\\/+$/, \"\"));"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1 \u00b7 Health",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": "Configuration report. Never exposes a secret."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"has an ok flag\", () => pm.expect(body).to.have.property(\"ok\"));",
+                  "console.log(\"ok=\" + body.ok + \" version=\" + body.version + \" commit=\" + (body.commit || \"n/a\"));",
+                  "const missing = Object.entries(body.configured || {}).filter(([, v]) => !v).map(([k]) => k);",
+                  "if (missing.length) console.warn(\"Missing configuration: \" + missing.join(\", \"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Health (deep \u2014 checks Brevo)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health?deep=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": "Calls Brevo to verify the API key and sender. Absent on builds older than e80714b."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (!body.commit) console.warn(\"No commit field \u2014 this deployment is older than e80714b.\");",
+                  "if (body.brevo) {",
+                  "  console.log(\"brevo keyValid=\" + body.brevo.keyValid + \" senderVerified=\" + body.brevo.senderVerified);",
+                  "  if (!body.brevo.keyValid || !body.brevo.senderVerified) console.warn(\"Brevo: \" + body.brevo.message);",
+                  "} else {",
+                  "  console.log(\"No brevo block \u2014 this build predates the deep health check.\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2 \u00b7 Signup (email + OTP)",
+      "item": [
+        {
+          "name": "Send verification code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/send-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "send-otp"
+              ]
+            },
+            "description": "Emails a 6-digit code. Identical response whether or not the account exists.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"testEmail\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 set the collection variable \\\"testEmail\\\" to run this request.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds 200, 429 or 502\", () => pm.expect([200, 429, 502]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) {",
+                  "  console.log(\"Code sent. Paste it into the collection variable otpCode, then run the next request.\");",
+                  "}",
+                  "if (pm.response.code === 502) {",
+                  "  const body = pm.response.json();",
+                  "  console.warn(\"Email delivery failed: \" + (body.error || \"\"));",
+                  "  if (body.debug) console.warn(\"Debug: \" + JSON.stringify(body.debug));",
+                  "}",
+                  "if (pm.response.code === 429) console.warn(\"Rate limited \u2014 wait a few minutes.\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/verify-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "verify-otp"
+              ]
+            },
+            "description": "Exchanges the emailed code for a short-lived verification token.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"code\": \"{{otpCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const code = (pm.collectionVariables.get(\"otpCode\") || \"\").trim();",
+                  "if (!code) {",
+                  "  console.log(\"SKIPPED \u2014 paste the 6-digit code from the email into \\\"otpCode\\\".\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"returns a verification token\", () => pm.expect(body.verificationToken).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"verificationToken\", body.verificationToken || \"\");",
+                  "console.log(\"Verified. verificationToken captured.\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/create-account",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "create-account"
+              ]
+            },
+            "description": "Creates the Supabase user with the service role, then the profile and preferences.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"confirmPassword\": \"{{testPassword}}\",\n  \"verificationToken\": \"{{verificationToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = (pm.collectionVariables.get(\"verificationToken\") || \"\").trim();",
+                  "if (!token) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Verify OTP\\\" first; it fills verificationToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 created, or 409 when the account already exists\", () => pm.expect([201, 409]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) console.log(\"Account created. Run \\\"Login (Supabase)\\\" next.\");",
+                  "if (pm.response.code === 409) console.log(\"Account already exists \u2014 sign in instead.\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3 \u00b7 Session (Supabase Auth)",
+      "item": [
+        {
+          "name": "Login (Supabase)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{supabaseAnonKey}}",
+                "type": "text"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{supabaseUrl}}/auth/v1/token?grant_type=password",
+              "host": [
+                "{{supabaseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "v1",
+                "token"
+              ]
+            },
+            "description": "Password grant. Fills accessToken / refreshToken / userId for every later request.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"testEmail\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 set the collection variable \\\"testEmail\\\" to run this request.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"returns an access token\", () => pm.expect(body.access_token).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"accessToken\", body.access_token || \"\");",
+                  "pm.collectionVariables.set(\"refreshToken\", body.refresh_token || \"\");",
+                  "pm.collectionVariables.set(\"userId\", (body.user && body.user.id) || \"\");",
+                  "console.log(\"Session captured for \" + ((body.user && body.user.email) || \"?\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{supabaseAnonKey}}",
+                "type": "text"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{supabaseUrl}}/auth/v1/token?grant_type=refresh_token",
+              "host": [
+                "{{supabaseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "v1",
+                "token"
+              ]
+            },
+            "description": "Rotates the refresh token; the old one is invalidated.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"refreshToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set(\"accessToken\", body.access_token || \"\");",
+                  "pm.collectionVariables.set(\"refreshToken\", body.refresh_token || \"\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4 \u00b7 Authenticated API",
+      "item": [
+        {
+          "name": "Notify login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/notify-login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "notify-login"
+              ]
+            },
+            "description": "Sends the sign-in alert. Deduplicated server-side for 10 minutes, so a second run reports notified=false.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"accessToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first; it fills accessToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"reports whether it notified\", () => pm.expect(body).to.have.property(\"notified\"));",
+                  "console.log(\"notified=\" + body.notified + (body.reason ? \" (\" + body.reason + \")\" : \"\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Record security event",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/security-event",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "security-event"
+              ]
+            },
+            "description": "Only master_password_set, master_password_changed and vault_locked are accepted from a client.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"vault_locked\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"accessToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first; it fills accessToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"recorded\", () => pm.expect(pm.response.json().recorded).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject an unknown event type",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/security-event",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "security-event"
+              ]
+            },
+            "description": "Clients must not be able to forge audit entries.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"forged_event\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"accessToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first; it fills accessToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 rejected\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Notify password changed",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/notify-password-changed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "notify-password-changed"
+              ]
+            },
+            "description": "Sends the password-change alert email.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"changed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"accessToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first; it fills accessToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unauthenticated request is rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/security-event",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "security-event"
+              ]
+            },
+            "description": "No bearer token \u2014 must be 401.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"vault_locked\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 without a token\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5 \u00b7 Row Level Security (PostgREST)",
+      "item": [
+        {
+          "name": "List my vault items",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{supabaseAnonKey}}",
+                "type": "text"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "accept-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{supabaseUrl}}/rest/v1/vault_items?select=id,item_type,is_favorite,created_at&order=created_at.desc",
+              "host": [
+                "{{supabaseUrl}}"
+              ],
+              "path": [
+                "rest",
+                "v1",
+                "vault_items"
+              ]
+            },
+            "description": "As the signed-in user. RLS returns only that user's rows."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"accessToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first; it fills accessToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"returns an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create an encrypted item",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{supabaseAnonKey}}",
+                "type": "text"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "accept-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "prefer",
+                "value": "return=representation",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{supabaseUrl}}/rest/v1/vault_items",
+              "host": [
+                "{{supabaseUrl}}"
+              ],
+              "path": [
+                "rest",
+                "v1",
+                "vault_items"
+              ]
+            },
+            "description": "Ciphertext only \u2014 the payload here is a dummy string, not a real item.",
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  {\n    \"id\": \"{{itemId}}\",\n    \"user_id\": \"{{userId}}\",\n    \"item_type\": \"login\",\n    \"encrypted_payload\": \"cG9zdG1hbi10ZXN0LWNpcGhlcnRleHQtbm90LWEtcmVhbC1wYXlsb2Fk\",\n    \"is_favorite\": false,\n    \"encryption_version\": 1\n  }\n]",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"accessToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first; it fills accessToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}",
+                  "// A fresh id per run, so re-running never collides.",
+                  "if (!(pm.collectionVariables.get(\"itemId\") || \"\").trim()) {",
+                  "  pm.collectionVariables.set(\"itemId\", pm.variables.replaceIn(\"{{$guid}}\"));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 created\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set(\"itemId\", (body[0] && body[0].id) || pm.collectionVariables.get(\"itemId\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Read it back",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{supabaseAnonKey}}",
+                "type": "text"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "accept-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{supabaseUrl}}/rest/v1/vault_items?select=id,item_type&id=eq.{{itemId}}",
+              "host": [
+                "{{supabaseUrl}}"
+              ],
+              "path": [
+                "rest",
+                "v1",
+                "vault_items"
+              ]
+            },
+            "description": "Proves the row is readable by its owner."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"accessToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first; it fills accessToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"exactly one row\", () => pm.expect(pm.response.json()).to.have.lengthOf(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "RLS: cannot see another user's rows",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{supabaseAnonKey}}",
+                "type": "text"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "accept-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{supabaseUrl}}/rest/v1/vault_items?select=id&user_id=neq.{{userId}}",
+              "host": [
+                "{{supabaseUrl}}"
+              ],
+              "path": [
+                "rest",
+                "v1",
+                "vault_items"
+              ]
+            },
+            "description": "The core isolation check: filtering for rows that are not mine must return none."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"accessToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first; it fills accessToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"no rows belonging to anyone else\", () => pm.expect(pm.response.json()).to.have.lengthOf(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "RLS: cannot read the OTP table",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{supabaseAnonKey}}",
+                "type": "text"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "accept-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{supabaseUrl}}/rest/v1/email_verification_challenges?select=id",
+              "host": [
+                "{{supabaseUrl}}"
+              ],
+              "path": [
+                "rest",
+                "v1",
+                "email_verification_challenges"
+              ]
+            },
+            "description": "No policies exist on this table, so it must be invisible even to its owner."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"accessToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first; it fills accessToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"empty or forbidden\", () => pm.expect([200, 401, 403, 404]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test(\"no OTP rows exposed\", () => pm.expect(pm.response.json()).to.have.lengthOf(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete the test item",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{supabaseAnonKey}}",
+                "type": "text"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "accept-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-profile",
+                "value": "{{schema}}",
+                "type": "text"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{supabaseUrl}}/rest/v1/vault_items?id=eq.{{itemId}}",
+              "host": [
+                "{{supabaseUrl}}"
+              ],
+              "path": [
+                "rest",
+                "v1",
+                "vault_items"
+              ]
+            },
+            "description": "Cleanup."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"accessToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first; it fills accessToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 no content\", () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.set(\"itemId\", \"\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6 \u00b7 Recovery & account",
+      "item": [
+        {
+          "name": "Forgot password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/forgot-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "forgot-password"
+              ]
+            },
+            "description": "Always returns the same message, so it cannot reveal which addresses exist.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"testEmail\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 set the collection variable \\\"testEmail\\\" to run this request.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"generic message\", () => pm.expect(pm.response.json().message).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete account (destructive)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/account/delete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "account",
+                "delete"
+              ]
+            },
+            "description": "Irreversible. Only runs when confirmDestructive is set to yes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirmation\": \"DELETE MY ACCOUNT\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const value = (pm.collectionVariables.get(\"accessToken\") || \"\").trim();",
+                  "if (!value) {",
+                  "  console.log(\"SKIPPED \u2014 run \\\"Login (Supabase)\\\" first; it fills accessToken.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}",
+                  "const confirmed = (pm.collectionVariables.get(\"confirmDestructive\") || \"no\").trim().toLowerCase();",
+                  "if (confirmed !== \"yes\") {",
+                  "  console.log(\"SKIPPED \u2014 set \\\"confirmDestructive\\\" to \\\"yes\\\" to allow account deletion.\");",
+                  "  if (pm.execution && typeof pm.execution.skipRequest === \"function\") pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "console.log(\"Account deleted. Clear accessToken/userId before the next run.\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
